@@ -1,0 +1,299 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>森友會：注音急急棒</title>
+    <style>
+        :root {
+            --bg-color: #EDF6E5;
+            --container-bg: #FFFBE8;
+            --text-color: #6B5B45;
+            --accent-green: #95D1A2;
+            --accent-yellow: #FBD675;
+            --accent-red: #FF8E8E;
+        }
+
+        body {
+            font-family: '微軟正黑體', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            overflow: hidden; /* 防止捲動 */
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: var(--text-color);
+        }
+
+        /* 遊戲上方資訊 */
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            width: 90%;
+            display: flex;
+            justify-content: space-between;
+            z-index: 10;
+        }
+
+        .info-pill {
+            background: rgba(255, 255, 255, 0.9);
+            padding: 5px 15px;
+            border-radius: 20px;
+            box-shadow: 0 4px #E6D5B8;
+            font-weight: bold;
+        }
+
+        /* 遊戲畫布 */
+        canvas {
+            background: var(--container-bg);
+            border-bottom: 10px solid #95D1A2;
+            cursor: crosshair;
+        }
+
+        /* 下方注音按鈕區 */
+        #button-panel {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            background: white;
+            padding: 20px;
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            box-shadow: 0 -5px 15px rgba(0,0,0,0.1);
+            max-height: 30vh;
+            overflow-y: auto;
+        }
+
+        .bpmf-btn {
+            padding: 15px 5px;
+            font-size: 20px;
+            border: none;
+            background: var(--accent-yellow);
+            border-radius: 12px;
+            font-weight: bold;
+            box-shadow: 0 4px #D4B67A;
+            cursor: pointer;
+        }
+
+        .bpmf-btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #D4B67A;
+        }
+
+        /* 紅色 X 效果 */
+        #wrong-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background: rgba(255, 142, 142, 0.3);
+            z-index: 100;
+            pointer-events: none;
+        }
+        #wrong-overlay span { font-size: 200px; color: red; font-weight: bold; }
+
+        /* 選單介面 */
+        #start-menu {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 200;
+        }
+
+        .level-btn {
+            margin: 10px;
+            padding: 15px 40px;
+            font-size: 24px;
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            width: 200px;
+        }
+    </style>
+</head>
+<body>
+
+<div id="start-menu">
+    <h1>🍂 康軒四下：注音掉落挑戰</h1>
+    <button class="level-btn" style="background: #95D1A2;" onclick="initGame('easy')">簡單 (慢)</button>
+    <button class="level-btn" style="background: #FBD675; color:#6B5B45;" onclick="initGame('medium')">中等 (快)</button>
+    <button class="level-btn" style="background: #FF8E8E;" onclick="initGame('hard')">困難 (極快)</button>
+</div>
+
+<div id="ui-layer">
+    <div class="info-pill">關卡：<span id="level-name">-</span></div>
+    <div class="info-pill">進度：<span id="progress">0</span> / 20</div>
+    <div class="info-pill">得分：<span id="score">0</span></div>
+</div>
+
+<div id="wrong-overlay"><span>❌</span></div>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="button-panel" id="buttons">
+    </div>
+
+<audio id="snd-ok" src="https://cdn.pixabay.com/download/audio/2021/08/04/audio_bb630cc098.mp3"></audio>
+<audio id="snd-err" src="https://cdn.pixabay.com/download/audio/2022/03/24/audio_90327f186e.mp3"></audio>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const wordBank = [
+        { char: "繽", bpmf: "ㄅㄧㄣ" }, { char: "巷", bpmf: "ㄒㄧㄤˋ" },
+        { char: "瓦", bpmf: "ㄨㄚˇ" }, { char: "橘", bpmf: "ㄐㄩˊ" },
+        { char: "曬", bpmf: "ㄕㄞˋ" }, { char: "蒸", bpmf: "ㄓㄥ" },
+        { char: "躁", bpmf: "ㄗㄠˋ" }, { char: "勃", bpmf: "ㄅㄛˊ" },
+        { char: "翠", bpmf: "ㄘㄨㄟˋ" }, { char: "瀑", bpmf: "ㄆㄨˋ" },
+        { char: "暑", bpmf: "ㄕㄨˇ" }, { char: "蘆", bpmf: "ㄌㄨˊ" },
+        { char: "葦", bpmf: "ㄨㄟˇ" }, { char: "染", bpmf: "ㄖㄢˇ" },
+        { char: "霞", bpmf: "ㄒㄧㄚˊ" }, { char: "姿", bpmf: "ㄗ" },
+        { char: "態", bpmf: "ㄊㄞˋ" }, { char: "撞", bpmf: "ㄓㄨㄤˋ" },
+        { char: "檜", bpmf: "ㄍㄨㄞˋ" }, { char: "櫻", bpmf: "ㄧㄥ" }
+    ];
+
+    let gameState = {
+        score: 0,
+        progress: 0,
+        balls: [],
+        speed: 1,
+        isGameOver: false,
+        currentLevel: ''
+    };
+
+    function initGame(difficulty) {
+        document.getElementById('start-menu').style.display = 'none';
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight * 0.7; // 畫布佔上方 70%
+        
+        gameState.score = 0;
+        gameState.progress = 0;
+        gameState.balls = [];
+        gameState.isGameOver = false;
+        gameState.currentLevel = difficulty;
+
+        if(difficulty === 'easy') gameState.speed = 1.2;
+        if(difficulty === 'medium') gameState.speed = 2.5;
+        if(difficulty === 'hard') gameState.speed = 4.5;
+
+        document.getElementById('level-name').innerText = difficulty.toUpperCase();
+        
+        createButtons();
+        spawnBall();
+        animate();
+    }
+
+    function createButtons() {
+        const panel = document.getElementById('button-panel');
+        panel.innerHTML = "";
+        // 為了教學方便，把所有注音打散放上去
+        const allBpmf = [...new Set(wordBank.map(w => w.bpmf))].sort();
+        allBpmf.forEach(b => {
+            const btn = document.createElement('button');
+            btn.className = 'bpmf-btn';
+            btn.innerText = b;
+            btn.onclick = () => checkAnswer(b);
+            panel.appendChild(btn);
+        });
+    }
+
+    function spawnBall() {
+        if (gameState.progress >= 20 || gameState.isGameOver) return;
+        
+        const word = wordBank[Math.floor(Math.random() * wordBank.length)];
+        gameState.balls.push({
+            char: word.char,
+            bpmf: word.bpmf,
+            x: Math.random() * (canvas.width - 60) + 30,
+            y: -50,
+            radius: 45
+        });
+        gameState.progress++;
+        document.getElementById('progress').innerText = gameState.progress;
+
+        // 根據難度決定下一顆球產生的時間
+        let delay = 3000 / gameState.speed;
+        setTimeout(spawnBall, delay);
+    }
+
+    function animate() {
+        if (gameState.isGameOver) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        gameState.balls.forEach((ball, index) => {
+            ball.y += gameState.speed;
+
+            // 畫大球
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = "#FBD675";
+            ctx.fill();
+            ctx.strokeStyle = "#D4B67A";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.closePath();
+
+            // 畫文字
+            ctx.fillStyle = "#6B5B45";
+            ctx.font = "bold 40px 微軟正黑體";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(ball.char, ball.x, ball.y);
+
+            // 檢查觸地
+            if (ball.y + ball.radius > canvas.height) {
+                triggerWrong();
+                gameState.balls.splice(index, 1);
+            }
+        });
+
+        requestAnimationFrame(animate);
+        checkLevelComplete();
+    }
+
+    function checkAnswer(inputBpmf) {
+        // 找出畫面上位置最低的那顆球 (最靠近地面的)
+        if (gameState.balls.length === 0) return;
+        
+        // 簡單邏輯：點擊時檢查畫面上是否有球的注音符合
+        const targetIndex = gameState.balls.findIndex(b => b.bpmf === inputBpmf);
+        
+        if (targetIndex !== -1) {
+            // 答對：球消失
+            document.getElementById('snd-ok').play();
+            gameState.balls.splice(targetIndex, 1);
+            gameState.score += 10;
+            document.getElementById('score').innerText = gameState.score;
+        } else {
+            // 答錯
+            triggerWrong();
+        }
+    }
+
+    function triggerWrong() {
+        document.getElementById('snd-err').play();
+        const overlay = document.getElementById('wrong-overlay');
+        overlay.style.display = 'flex';
+        setTimeout(() => overlay.style.display = 'none', 300);
+        gameState.score = Math.max(0, gameState.score - 5);
+        document.getElementById('score').innerText = gameState.score;
+    }
+
+    function checkLevelComplete() {
+        if (gameState.progress >= 20 && gameState.balls.length === 0 && !gameState.isGameOver) {
+            gameState.isGameOver = true;
+            alert(`🎉 恭喜完成關卡！您的得分是：${gameState.score}`);
+            location.reload();
+        }
+    }
+</script>
+
+</body>
+</html>
